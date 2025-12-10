@@ -1,0 +1,91 @@
+BOOKING CAPACITY SYSTEM - Flow Diagram
+=====================================
+
+1. USER NAVIGATES TO BOOKING PAGE
+   ↓
+   GET /book-trail/{caretaker_id}?date=2025-12-15
+   
+2. CONTROLLER: TripController::showBooking($id)
+   ↓
+   - Get $requestedDate from query param: "2025-12-15"
+   - For each guide assigned to this caretaker:
+   ├─ Count bookings WHERE caretaker_id=$id AND guide_id=X AND visit_date="2025-12-15"
+   ├─ Display: "3/10" (3 bookings, 10 capacity)
+   ├─ Mark as $is_full if bookings >= 10
+   └─ Color: Green (0-7) → Amber (8-9) → Red (10)
+   
+3. USER SELECTS GUIDE & SUBMITS
+   ↓
+   POST /book-trail/{caretaker_id}
+   {
+     "guide_id": 5,
+     "hike_date": "2025-12-15",
+     "hiker_count": 4,
+     "notes": "..."
+   }
+
+4. CONTROLLER: TripController::submitBooking($id)
+   ↓
+   Step 1: Validate request
+   - hike_date must be after today ✓
+   - guide_id must exist ✓
+   - hiker_count between 1-10 ✓
+   
+   Step 2: CHECK CAPACITY (NEW!)
+   $bookingsOnDate = Message::where('caretaker_id', $id)
+                           ->where('guide_id', $request->guide_id)
+                           ->whereDate('visit_date', "2025-12-15")
+                           ->count();
+   
+   If $bookingsOnDate >= 10:
+   ├─ Return error: "This guide is fully booked for the selected date"
+   └─ Redirect back to booking form
+   
+   Else:
+   ├─ Create Message record with guide_id & hiker_count
+   └─ Redirect to my_trips with success message
+
+5. BOOKING STORED IN DATABASE
+   messages table:
+   ├─ user_id: 5
+   ├─ caretaker_id: 2
+   ├─ guide_id: 5  (NEW!)
+   ├─ visit_date: 2025-12-15
+   ├─ hiker_count: 4  (NEW!)
+   ├─ status: "Pending"
+   └─ created_at: now
+
+DATABASE SCHEMA ADDITIONS:
+========================
+
+messages table:
+- guide_id (foreign key to guides.id, nullable)
+- hiker_count (integer, default 1)
+
+guides table:
+- hike_duration_hours (integer, default 4)
+
+caretakers table:
+- hike_duration_hours (integer, default 4)
+
+EXAMPLE SCENARIO:
+================
+
+Mountain: Mount Pinatubo
+Guides: Maria (ID=1), Juan (ID=2)
+Date: 2025-12-25
+
+Bookings on that day:
+├─ Maria: 8 bookings (AMBER - almost full)
+└─ Juan: 10 bookings (RED - fully booked)
+
+User tries to book:
+├─ Maria: Can book (8 < 10) ✓
+├─ Juan: Cannot select (disabled radio button) ✗
+└─ Button shows "FULLY BOOKED"
+
+If user somehow submits for Juan:
+├─ Backend validation runs
+├─ Counts 10 bookings for Juan on 2025-12-25
+├─ Returns error message
+└─ User stays on booking page
